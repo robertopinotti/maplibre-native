@@ -1,0 +1,65 @@
+# Trentagradi: MapLibre iOS with 3D terrain, built from this branch (feature/terrain-3d with
+# only this workflow on top) until an official pre-release exists. Each push builds the
+# dynamic Metal XCFramework (iPhone, and the simulator on Intel and Apple silicon) and
+# attaches it to a GitHub release, from which ios/maplibre.sh of the app downloads it.
+name: trentagradi-ios
+
+on:
+  push:
+    branches: [trentagradi/terrain-3d-ios]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: trentagradi-ios
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 330
+    env:
+      # The Xcode of the Mac the app is built on: a newer one could make a library it cannot read.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Submodules
+        run: git submodule update --init --recursive --depth 1 --jobs 8
+
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+
+      - name: Build the XCFramework
+        run: |
+          version="$(cat platform/ios/VERSION)"
+          flags=(--compilation_mode=opt --//:renderer=metal "--features=dead_strip,thin_lto" --objc_enable_binary_stripping)
+          bazel build "${flags[@]}" //platform/ios:MapLibre.dynamic --embed_label="maplibre_ios_$version"
+          cp "$(bazel info --compilation_mode=opt bazel-bin)/platform/ios/MapLibre.dynamic.xcframework.zip" .
+          chmod +w MapLibre.dynamic.xcframework.zip
+          zip MapLibre.dynamic.xcframework.zip LICENSE.md
+          echo "VERSION=$version-terrain3d-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Check the slices
+        run: |
+          unzip -q MapLibre.dynamic.xcframework.zip -d check
+          for binary in check/MapLibre.xcframework/*/MapLibre.framework/MapLibre; do lipo -info "$binary"; done
+          test -f check/MapLibre.xcframework/ios-arm64/MapLibre.framework/Headers/MLNTerrain.h
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "ios-terrain3d-${GITHUB_SHA::7}" MapLibre.dynamic.xcframework.zip \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "MapLibre iOS $VERSION" \
+            --notes "MapLibre iOS $VERSION: feature/terrain-3d, dynamic Metal XCFramework for iPhone (arm64) and simulator (arm64, x86_64)."
