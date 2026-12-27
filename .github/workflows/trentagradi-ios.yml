@@ -18,7 +18,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    # Intel: the Apple silicon machines of GitHub were too busy to start the job at all.
+    runs-on: macos-26-intel
     timeout-minutes: 330
     env:
       # The Xcode of the Mac the app is built on: a newer one could make a library it cannot read.
