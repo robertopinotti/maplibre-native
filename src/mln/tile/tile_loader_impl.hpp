@@ -215,7 +215,11 @@ void TileLoader<T>::loadFromNetwork() {
                 std::shared_lock<std::shared_mutex> lock(shared_->requestLock, std::adopt_lock);
                 if (shared_->aborted) return;
 
-                request.reset();
+                // After an error the file source asks again by itself, later or when the
+                // network is back, for as long as the request is there.
+                if (!res.error || res.error->reason == Response::Error::Reason::NotFound) {
+                    request.reset();
+                }
                 loadedData(res, Resource::LoadingMethod::NetworkOnly);
                 break;
             }
