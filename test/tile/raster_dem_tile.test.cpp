@@ -134,6 +134,30 @@ TEST(RasterDEMTile, RevalidationOfATileWithDataIsRegularPriority) {
     EXPECT_EQ(fileSource->requests.back()->resource.priority, Resource::Priority::Regular);
 }
 
+// The file source answers a request again after an error, once the network is
+// back: the tile has to be still there to hear it. A tile that the server does
+// not have is not asked for again.
+TEST(RasterDEMTile, AFailedRequestGoesOn) {
+    RasterDEMTileTest test;
+    auto fileSource = std::static_pointer_cast<FakeFileSource>(test.fileSource);
+    RasterDEMTile tile(OverscaledTileID(0, 0, 0), "elevation", test.tileParameters, test.tileset);
+    tile.setNecessity(TileNecessity::Required);
+    ASSERT_EQ(fileSource->requests.size(), 1u);
+
+    for (const auto reason : {Response::Error::Reason::Connection, Response::Error::Reason::Server}) {
+        Response failure;
+        failure.error = std::make_unique<Response::Error>(reason, "failed");
+        ASSERT_TRUE(fileSource->respond(Resource::Tile, failure));
+        EXPECT_EQ(fileSource->requests.size(), 1u);
+    }
+
+    Response missing;
+    missing.noContent = true;
+    missing.error = std::make_unique<Response::Error>(Response::Error::Reason::NotFound, "missing");
+    ASSERT_TRUE(fileSource->respond(Resource::Tile, missing));
+    EXPECT_TRUE(fileSource->requests.empty());
+}
+
 TEST(RasterDEMTile, setError) {
     RasterDEMTileTest test;
     RasterDEMTile tile(OverscaledTileID(0, 0, 0), "testSource", test.tileParameters, test.tileset);
